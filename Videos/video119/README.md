@@ -26,3 +26,15 @@ The listitems.h (C++ routines) is a file that you must copy to you Home Assistan
 
    - listitems.h
    
+# Getting Started
+1. Create a new ESPHome device.
+2. Add your own secrets.yaml (Wi-Fi and an API key), flash it, and install it.
+2. Next, if you desire a static IP Address then add statements similiar to ours (mypanel.yaml), and install it.
+2. In Settings goto Device and Services.  Locate ESPHome. Add your device here.
+3. Click the Gear icon to turn on Allow the device to perform Home Assistant actions.
+3. Now make sure you have listitems.h added to the Home Assistant system (as discussed above.)
+3. Copy the rest of mypanel.yaml into your device. 
+3. The screens assume you are using the ST7796 display (320x480) in Landscape.
+3. Note that the display/touch pins are for ESP32-3248S035 device.  Modify if appropriate.
+
+Once the program compiles, and is installed on your device you should be ready to try it.
