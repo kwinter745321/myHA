@@ -1,0 +1,958 @@
+# mypanel.yaml
+#
+# Created: 03 December 2026
+#
+# Author: KW Services
+# License: MIT
+#
+# Installation method: Home Assistant OS
+# Core: 2026.12.0
+# Supervisor: 2026.12.0
+# Operating System: 18.5
+# Frontend: 20261125.4
+# ESPHome Current version: 2026.11.2
+
+# Board: Generic ESP32 Board (Generic)
+# Definition: definitions/boards/generic-esp32/manifest.yaml
+
+# you must place the listitems.h file on your Home Assistant system in the esphome folder
+
+esphome:
+  name: mypanel
+  friendly_name: MyPanel
+  build_flags:
+    - "-Wno-deprecated-declarations"
+    - "-DLV_USE_CHECKBOX=1"
+    - "-DLV_USE_LINE=1"
+  includes:
+     - listitems.h
+  on_boot:
+    priority: -100 
+    then:
+      - lambda: |-
+          setup_callback(&id(btn_index));
+      - delay: 15s # Give the wifi and HA time to sync the clock
+      - script.execute: set_initial_date
+      - lvgl.widget.show: popup_wait
+       
+esp32:
+  variant: esp32
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+api:
+  encryption:
+    key: !secret mypanel_api
+  on_client_connected:
+    - lvgl.widget.hide: popup_wait
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  #use_address: 192.168.68.133
+  manual_ip: 
+    static_ip: 192.168.68.133
+    gateway: 192.168.68.1
+    dns1: 192.168.68.1
+    dns2: 8.8.8.8
+    subnet: 255.255.255.0
+  ap:
+    ssid: !secret mypanel_ap_ssid  
+    password: !secret mypanel_ap_pwd  
+    
+web_server:
+
+captive_portal:
+#########################################################################
+#### values in minutes
+substitutions:
+  early_notice: 30
+  early_alert: 5
+  topic1: "MEETING"
+  topic2: "PHONE"
+  topic3: "VISIT"
+  
+#########################################################################
+time:
+  - platform: homeassistant
+    id: ha_time
+    timezone: America/New_York
+    # Set the initial hour as soon as Home Assistant syncs time on boot
+    on_time_sync:
+      - lvgl.textarea.update:
+          id: ui_ta_time1
+          text: !lambda |-
+            time_t future_timestamp = id(ha_time).now().timestamp + 3600;
+            auto future_time = esphome::ESPTime::from_epoch_local(future_timestamp);
+            return future_time.strftime("%H:00");
+      - lvgl.textarea.update:
+          id: ui_ta_time2
+          text: !lambda |-
+            time_t future_timestamp = id(ha_time).now().timestamp + 3600;
+            auto future_time = esphome::ESPTime::from_epoch_local(future_timestamp);
+            return future_time.strftime("%H:30");
+    # Update the textarea at the start of every hour (00 minutes, 00 seconds)
+    on_time:
+      - seconds: 0
+        minutes: 0
+        then:
+          - lvgl.textarea.update:
+              id: ui_ta_time1
+              text: !lambda |-
+                time_t future_timestamp = id(ha_time).now().timestamp + 3600;
+                auto future_time = esphome::ESPTime::from_epoch_local(future_timestamp);
+                return future_time.strftime("%H:00");
+          - lvgl.textarea.update:
+              id: ui_ta_time2
+              text: !lambda |-
+                time_t future_timestamp = id(ha_time).now().timestamp + 3600;
+                auto future_time = esphome::ESPTime::from_epoch_local(future_timestamp);
+                return future_time.strftime("%H:30");
+
+#########################################################################
+  
+i2c:
+  sda: 33
+  scl: 32
+  scan: true
+  id: bus_a
+
+spi:
+  clk_pin: 14
+  mosi_pin: 13
+  miso_pin: 
+    number: 12
+    ignore_strapping_warning: true
+
+light:
+  - platform: rgb
+    name: "Status Light"
+    id: status_light
+    red: red_GPIO
+    green: green_GPIO
+    blue: blue_GPIO
+  - platform: monochromatic
+    output: backlight_pwm
+    name: "Display Backlight"
+    id: backlight
+    restore_mode: ALWAYS_ON
+
+output:
+  - platform: ledc
+    pin: 4
+    id: red_GPIO
+    inverted: True
+  - platform: ledc
+    pin: 16
+    id: green_GPIO
+    inverted: True
+  - platform: ledc
+    pin: 17
+    id: blue_GPIO
+    inverted: True
+  - platform: ledc
+    pin: 27
+    id: backlight_pwm
+
+# sensor:
+#   - platform: adc
+#     pin: GPIO34
+#     name: "Room Brightness"
+#     update_interval: 60s
+#     unit_of_measurement: "%"
+#     device_class: "illuminance"
+
+#####################################################################
+display:
+  - platform: mipi_spi
+    id: my_display
+    model: ST7796
+    dc_pin: 
+      number: 2
+      ignore_strapping_warning: true
+    cs_pin:
+      number: 15
+      ignore_strapping_warning: true
+    dimensions: 320x480
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  platform: gt911
+  id: my_touch
+  update_interval: 50ms
+#  interrupt_pin: 21 
+#  reset_pin: 25 
+  on_touch: 
+    - light.turn_on: 
+        id: backlight
+        brightness: 100%
+  on_release:
+    then:
+      - if:
+          condition: lvgl.is_paused
+          then:
+            - lvgl.resume:
+            - lvgl.widget.redraw:
+
+#################################################################
+json:
+
+globals:
+  - id: btn_index
+    type: int
+    initial_value: "-1"
+
+number:
+  - platform: template
+    name: "Button Pressed Index"
+    id: button_pressed_number
+    min_value: -1
+    max_value: 100
+    step: 1
+    lambda: |-
+      return id(btn_index);
+    set_action:
+      then:
+        - globals.set: 
+            id: btn_index
+            value: !lambda 'return (int) x;'
+
+
+##################################################################
+script:
+  - id: do_add_list
+    then:
+      - lambda: |-
+          auto desc = lv_textarea_get_text(id(ui_ta_desc));
+          auto cat = id(ui_dd_category).get_selected_text();
+          auto stat = id(ui_dd_status).get_selected_text();
+          auto date = lv_textarea_get_text(id(ui_ta_date));
+          auto time1 = lv_textarea_get_text(id(ui_ta_time1));
+          auto time2 = lv_textarea_get_text(id(ui_ta_time2));
+
+          esphome::ESPTime parsed_time{};
+          std::string date_str = std::string(date) + " " + std::string(time1) + ":00";
+          if (date_str.size() > 19) {
+            date_str.resize(19);
+          }
+          auto now = ha_time->now();
+          time_t now_c = now.timestamp;
+          if (esphome::ESPTime::strptime(date_str, parsed_time)) {
+            parsed_time.recalc_timestamp_local();
+            now_c = parsed_time.timestamp;
+          }
+          ActivityEntry new_item{desc, cat, stat, date, time1, time2, now_c, false, false};
+          item2.push_back(new_item);
+
+          
+  - id: do_scr1_list
+    then:
+      - lambda: |-
+          if (item2.empty()) {
+              ESP_LOGD("do_scr1_list", "item2 is empty");
+              return;
+          }
+          lv_obj_clean(id(my_list));
+          lv_obj_t * cont = id(my_list);
+          
+          for (size_t i = 0; i < item2.size(); i++) {
+              const auto& row = item2[i];
+              if (row.ack == false) {
+
+                if (row.mytimestamp < id(ha_time).now().timestamp + (${early_notice} * 60)) {
+                    lv_obj_t * btn = build_scr_listitem(cont, row.desc.c_str(), row.category.c_str(),
+                      row.status.c_str(), row.date.c_str(), row.time1.c_str(), row.time2.c_str(), row.mytimestamp, i );
+ 
+                    lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+                        int idx = (int)(size_t)lv_event_get_user_data(e);
+                        id(scr1_cb)->execute(idx);
+                      }, LV_EVENT_CLICKED, (void*)(size_t)i);
+                      if ((row.warn == false) && row.mytimestamp < id(ha_time).now().timestamp + (${early_alert} * 60)) {
+                        id(set_status_color)->execute(get_color_str(row.status.c_str()));
+                        item2[i].warn = true;
+                      }
+                    }
+              }
+          }
+
+  - id: uncheckbox_ack_cb
+    parameters:
+      idx: int
+    then:
+      - lambda: |-
+          lv_obj_t * cont = id(my_full_list);  //on screen3
+          lv_obj_t * btn = lv_obj_get_child( cont, idx );
+          lv_obj_t * chk = lv_obj_get_child( btn, 0 );
+          lv_obj_remove_state(chk, LV_STATE_CHECKED);
+          item2[idx].ack = false;
+          id(do_full_list)->execute();
+      - lvgl.widget.show: popup_unack
+              
+  - id: scr1_cb
+    parameters: 
+      btn_index: int
+    then:
+      - lambda: |-
+          lv_obj_t * cont = id(my_list);
+          lv_obj_t * btn = lv_obj_get_child( cont, btn_index );
+          if (btn == nullptr) return;
+          ESP_LOGI("scr1_cb", "btn_index: %d",btn_index);
+          item2[btn_index].ack = true;
+          id(do_full_list)->execute();
+      - lvgl.widget.show: popup_ack
+
+  - id: remove_ack_items_cb
+    then:
+      - lambda: |-
+          if (item2.empty()) {
+              ESP_LOGD("remove_ack_items_cb", "item2 is empty");
+              return;
+          }
+          for (size_t i = 0; i < item2.size(); i++) {
+            if (item2[i].ack == true) {
+              ESP_LOGI("remove_ack_items", "btn_index: %d",i);
+              item2[i].done = true;
+              id(do_full_list)->execute();
+              if (i < item2.size()) {
+                item2.erase(item2.begin() + i);
+              }
+            }
+          }
+          if (item2.empty()) {
+              item2.clear();
+              id(check_if_empty)->execute();
+          }
+          
+          
+  - id: do_full_list
+    then:
+      - lambda: |-
+          std::sort(item2.begin(), item2.end(), [](const ActivityEntry &a, const ActivityEntry &b) {
+            return a.mytimestamp < b.mytimestamp;
+          });
+      - lambda: |-
+          if (item2.empty()) {
+              ESP_LOGD("do_full_list", "item2 is empty");
+              return;
+          }
+          lv_obj_clean(id(my_full_list));
+          lv_obj_t * cont = id(my_full_list);
+          for (size_t i = 0; i < item2.size(); i++) {
+              const auto& row = item2[i];
+              if (row.done == false) {
+                lv_obj_t * btn = build_scr3_listitem(cont, row.desc.c_str(), row.category.c_str(),
+                  row.status.c_str(), row.date.c_str(), row.time1.c_str(),  i );
+                //lv_obj_add_event_cb(btn, scr1_cb, LV_EVENT_CLICKED, (void*)(size_t) i );
+                lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+                    int idx = (int)(size_t)lv_event_get_user_data(e);
+                    id(uncheckbox_ack_cb)->execute(idx);
+                    }, LV_EVENT_CLICKED, (void*)(size_t)i);
+              }
+          }
+
+          
+  - id: set_initial_date
+    then:
+      - lambda: |-
+          // Get time from the ha_time sensor
+          auto now = ha_time->now();
+          time_t now_c = now.timestamp;
+          struct tm *tp = localtime(&now_c);
+          char date_buf[11];
+          strftime(date_buf, sizeof(date_buf), "%Y-%m-%d", tp);
+          lv_textarea_set_text(id(ui_ta_date), date_buf);
+          ESP_LOGI("date_sync_screen2", "Set initial date to: %s", date_buf);
+
+
+  - id: check_if_empty
+    then:
+      - if:
+          condition:
+            lambda: 'return item2.empty();'
+          then:
+            - lambda: |-
+                lv_obj_t * cont = id(my_list);
+                lv_obj_t * btn = lv_btn_create(cont);
+                lv_obj_set_size(btn, 440, 65);
+                lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
+                lv_obj_set_style_border_width(btn, 1, LV_PART_MAIN);
+                lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
+                lv_obj_set_style_bg_color(btn, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+                lv_obj_t * myempty = lv_label_create(btn);
+                lv_label_set_text( myempty, "Empty");
+                lv_obj_set_size( myempty, 60, 24);
+                lv_obj_set_style_text_font( myempty, &lv_font_montserrat_16, LV_PART_MAIN);
+                lv_obj_set_style_text_color( myempty, lv_color_hex(0x000000), LV_PART_MAIN);
+                lv_obj_center( myempty );
+
+  - id: set_status_color
+    mode: single
+    parameters:
+      hex_color: string
+    then:
+      - lambda: |-
+          // Strip leading '#' if present
+          std::string hex = hex_color;
+          if (!hex.empty() && hex[0] == '#') {
+            hex.erase(0, 1);
+          }
+          // Parse 6-character hex string into 0.0 - 1.0 floats
+          if (hex.length() == 6) {
+            uint32_t rgb = std::strtoul(hex.c_str(), nullptr, 16);
+            float r = ((rgb >> 16) & 0xFF) / 255.0f;
+            float g = ((rgb >> 8) & 0xFF) / 255.0f;
+            float b = (rgb & 0xFF) / 255.0f;
+            auto call = id(status_light).turn_on();
+            call.set_rgb(r, g, b);
+            call.perform();
+          }
+      - delay: 3s
+      - light.turn_off:
+          id: status_light
+      - delay: 1s
+      - light.turn_on:
+          id: status_light
+          brightness: 100%
+      - delay: 1s
+      - light.turn_off:
+          id: status_light
+          
+interval:
+  - interval: 20s
+    then:
+      - lvgl.label.update:
+          id: ui_lbl_date
+          text:
+            time_format: "%d %b %Y"
+            time: ha_time
+  - interval: 5s
+    then:
+      - script.execute: do_scr1_list
+  - interval: 1s
+    then:
+      - lvgl.label.update:
+          id: ui_lbl_time
+          text:
+            time_format: "%H:%M:%S"
+            time: ha_time
+          
+###################################################################
+lvgl:
+  rotation: 90
+  touchscreens:
+    - my_touch
+  buffer_size: 25%
+  on_idle:
+    timeout: 600s
+    then:
+      - light.turn_off: backlight
+      - lvgl.pause:
+
+  top_layer:
+      widgets:
+        - obj:
+            id: ui_top_header_cont
+            width: 480
+            height: 50px
+            bg_opa: 100%
+            border_width: 0
+            pad_top: 0
+            pad_bottom: 0
+            pad_left: 0
+            pad_right: 0
+            bg_color: 0x210179
+            clip_corner: true
+            radius: 0
+            layout:
+              type: FLEX
+              flex_flow: ROW_WRAP
+            widgets:
+              - label:
+                  id: ui_lbl_date
+                  long_mode: WRAP
+                  text: "04 Dec 2026"
+                  width: 184
+                  height: 30
+                  text_font: montserrat_24
+                  text_color: 0xFFFFFF
+                  text_align: CENTER
+              - label:
+                  id: ui_lbl_time
+                  long_mode: WRAP
+                  text: "10:02:05"
+                  width: 120
+                  height: 30
+                  text_font: montserrat_24
+                  text_color: 0xFFFFFF
+                  text_align: CENTER
+  pages:
+    - id: ui_screen1
+      clip_corner: false
+      widgets:
+        - obj:
+            id: ui_cont
+            x: 0
+            y: 50
+            width: 100%
+            height: 270px
+            clickable: false
+            layout:
+              type: FLEX
+              flex_flow: ROW_WRAP
+            bg_opa: 100%
+            border_width: 0
+            pad_top: 5
+            pad_bottom: 0
+            pad_left: 0
+            pad_right: 0
+            bg_color: 0x210179
+            clip_corner: true
+            radius: 0
+            widgets:
+              - obj:
+                  id: ui_cont_events
+                  width: 100%
+                  height: 100%   #210px
+                  clickable: false
+                  layout:
+                    type: FLEX
+                    flex_flow: COLUMN
+                    flex_align_main: START
+                    flex_align_cross: START
+                    flex_align_track: START
+                    pad_row: 0
+                    pad_column: 0
+                  bg_opa: 0%
+                  border_width: 2
+                  pad_left: 0
+                  pad_right: 0
+                  pad_top: 0
+                  pad_bottom: 0
+                  widgets:
+                    - list:
+                        id: my_list
+                        width: 100%
+                        height: 100%  #210px
+                        border_width: 1
+                        bg_color: 0xC0C0C0
+                        text_font: montserrat_14
+                        text_color: 0xFFFF33
+                        text_align: LEFT
+                        pad_all: 0
+                        layout:
+                          type: FLEX
+                          flex_flow: ROW_WRAP
+                          flex_align_main: START
+                          flex_align_cross: START
+                          flex_align_track: START
+                          pad_row: 0
+                          pad_column: 0
+                        widgets:
+                          - button:
+                              width: 440px
+                              height: 65px
+                              bg_color: 0xFFFFFF
+                              border_width: 1
+                              widgets:
+                                - label:
+                                    text: "No events within the next 30 minutes."
+                                    text_color: black
+                                    text_font: montserrat_16
+                                    align: CENTER
+                            
+        - button:
+            id: ui_btn_next
+            width: 50
+            height: 50
+            x: 425
+            y: 260
+            radius: 50
+            widgets:
+              - label:
+                  id: lbl_right1
+                  align: CENTER
+                  text_font: montserrat_24
+                  text_color: 0x000000
+                  text: "\uF04B"
+            on_click:
+              - then:
+                  - lvgl.page.show:
+                      id: ui_screen2
+
+    - id: ui_screen2
+      clip_corner: false
+      widgets:
+        - obj:
+            id: ui_cont_2
+            x: 0
+            y: 45
+            width: 100%
+            height: 275px
+            clickable: false
+            layout:
+              type: FLEX
+              flex_flow: ROW_WRAP
+            bg_opa: 100%
+            border_width: 0
+            pad_top: 5
+            pad_bottom: 0
+            pad_left: 0
+            pad_right: 0
+            bg_color: 0x210179
+            clip_corner: true
+            radius: 0
+            widgets:
+              - obj:
+                  id: ui_cont_event2
+                  width: 100%
+                  height: 110
+                  clickable: false
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW_WRAP
+                    flex_align_main: CENTER
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_row: 20
+                    pad_column: 5
+                  bg_opa: 0%
+                  border_width: 0
+                  pad_left: 0
+                  pad_right: 0
+                  pad_top: 0
+                  pad_bottom: 0
+                  widgets:
+                    - dropdown:
+                        id: ui_dd_category
+                        options:
+                          - "${topic1}"
+                          - "${topic2}"
+                          - "${topic3}"
+                        dir: BOTTOM
+                        selected_index: 0
+                        width: 150
+                        height: 30
+                        text_font: montserrat_16
+                    - textarea:
+                        id: ui_ta_desc
+                        text: "test"
+                        placeholder_text: "description"
+                        one_line: false
+                        password_mode: false
+                        max_length: 0
+                        width: 300
+                        height: 32
+                        gesture_bubble: false
+                        text_font: montserrat_16
+                        on_click:
+                          - lvgl.keyboard.update:
+                              id: ui_keyboard
+                              textarea: ui_ta_desc
+                              mode: TEXT_LOWER
+                          - lvgl.widget.show: ui_keyboard
+                    - dropdown:
+                        id: ui_dd_status
+                        options:
+                          - "Green"
+                          - "Yellow"
+                          - "Red"
+                        dir: BOTTOM
+                        selected_index: 0
+                        width: 97
+                        height: 30
+                        text_font: montserrat_16                            
+                    - textarea:
+                        id: ui_ta_time1
+                        text: "10:00"
+                        placeholder_text: "category"
+                        one_line: false
+                        password_mode: false
+                        max_length: 0
+                        width: 100
+                        height: 30
+                        gesture_bubble: false
+                        text_font: montserrat_16
+                        on_click:
+                          - lvgl.keyboard.update:
+                              id: ui_keyboard
+                              textarea: ui_ta_time1
+                              mode: TEXT_LOWER
+                          - lvgl.widget.show: ui_keyboard
+                    - textarea:
+                        id: ui_ta_time2
+                        text: "11:00"
+                        placeholder_text: "category"
+                        one_line: false
+                        password_mode: false
+                        max_length: 0
+                        width: 100
+                        height: 30
+                        gesture_bubble: false
+                        text_font: montserrat_16
+                        on_click:
+                          - lvgl.keyboard.update:
+                              id: ui_keyboard
+                              textarea: ui_ta_time2
+                              mode: TEXT_LOWER
+                          - lvgl.widget.show: ui_keyboard
+                    - textarea:
+                        id: ui_ta_date
+                        text: "2026-12-04"
+                        placeholder_text: "category"
+                        one_line: false
+                        password_mode: false
+                        max_length: 0
+                        width: 139
+                        height: 30
+                        gesture_bubble: false
+                        text_font: montserrat_16
+                        on_click:
+                          - lvgl.keyboard.update:
+                              id: ui_keyboard
+                              textarea: ui_ta_date
+                              mode: TEXT_LOWER
+                          - lvgl.widget.show: ui_keyboard
+              - keyboard:
+                  id: ui_keyboard
+                  textarea: ui_ta_desc
+                  mode: TEXT_LOWER
+                  width: 87%
+                  height: 150
+                  hidden: true
+                  align: TOP_LEFT
+                  y: 180
+                  gesture_bubble: false
+                  on_ready:
+                    - lvgl.widget.hide: ui_keyboard
+                  # Hide the keyboard when the user presses the Close/Cancel key
+                  on_cancel:
+                    - lvgl.widget.hide: ui_keyboard
+        - button:
+            id: ui_btn_next_2
+            width: 50
+            height: 50
+            x: 425
+            y: 260
+            radius: 50
+            # text_color: 0x000000
+            widgets:
+              - label:
+                  id: lbl_right2
+                  align: CENTER
+                  text_font: montserrat_24
+                  text_color: 0x000000
+                  text: "\uF04B"
+            on_click:
+              - then:
+                  - script.execute: do_full_list
+                  - lvgl.page.show:
+                      id: ui_screen3
+
+        - button:
+            id: ui_btn_save
+            width: 60
+            height: 60
+            x: 420   #220  #420
+            y: 168   #170  #168
+            text_color: 0x000000
+            widgets:
+              - label:
+                  id: ui_btn_save_text
+                  align: CENTER
+                  text: "Save"
+            on_click:
+              - then:
+                  - script.execute: do_add_list
+                  - lvgl.widget.hide: ui_keyboard
+                  - lvgl.widget.show: popup_save
+        - label:
+            id: ui_lbl_cat_2
+            long_mode: WRAP
+            text: "Category"
+            width: SIZE_CONTENT
+            height: 12
+            x: 16
+            y: 48
+            text_color: 0xFFFFFF
+            text_font: montserrat_10
+        - label:
+            id: ui_lbl_desc_2
+            long_mode: WRAP
+            text: "Description\n"
+            width: SIZE_CONTENT
+            height: 12
+            x: 168
+            y: 48
+            text_color: 0xFFFFFF
+            text_font: montserrat_10
+        - label:
+            id: ui_lbl_status
+            long_mode: WRAP
+            text: "Urgency\n"
+            width: SIZE_CONTENT
+            height: 12
+            x: 16
+            y: 100
+            text_color: 0xFFFFFF
+            text_font: montserrat_10
+        - label:
+            id: ui_lbl_time1_2
+            long_mode: WRAP
+            text: "Start Time\n"
+            width: SIZE_CONTENT
+            height: 12
+            x: 120
+            y: 100
+            text_color: 0xFFFFFF
+            text_font: montserrat_10
+        - label:
+            id: ui_lbl_time2_2
+            long_mode: WRAP
+            text: "End Time\n"
+            width: SIZE_CONTENT
+            height: 12
+            x: 230
+            y: 100
+            text_color: 0xFFFFFF
+            text_font: montserrat_10
+        - label:
+            id: ui_lbl_date_2
+            long_mode: WRAP
+            text: "Date\n"
+            width: SIZE_CONTENT
+            height: 12
+            x: 330
+            y: 100
+            text_color: 0xFFFFFF
+            text_font: montserrat_10
+
+    - id: ui_screen3
+      clip_corner: false
+      widgets:
+        - obj:
+            id: ui_cont_3
+            x: 0
+            y: 50
+            width: 100%
+            height: 270px
+            layout:
+              type: FLEX
+              flex_flow: ROW_WRAP
+            bg_opa: 100%
+            border_width: 0
+            pad_top: 5
+            pad_bottom: 0
+            pad_left: 0
+            pad_right: 0
+            bg_color: 0x210179
+            clip_corner: true
+            radius: 0
+            widgets:
+              - obj:
+                  id: ui_cont_event_3
+                  width: 100%
+                  height: 190px
+                  bg_opa: 0%
+                  border_width: 2
+                  pad_left: 0
+                  pad_right: 0
+                  pad_top: 0
+                  pad_bottom: 0
+                  widgets:
+                    - list:
+                        id: my_full_list
+                        width: 100%
+                        height: 100%
+                        border_width: 1
+                        bg_color: 0xC0C0C0
+                        text_font: montserrat_14
+                        text_color: 0xFFFF33
+                        text_align: LEFT
+                        pad_all: 0
+                        layout:
+                          type: FLEX
+                          flex_flow: ROW_WRAP
+                          flex_align_main: START
+                          flex_align_cross: START
+                          flex_align_track: START
+                          pad_row: 0
+                          pad_column: 0
+                        widgets:
+                          - obj:
+                              id: dummy
+                              width: 1
+                              height: 1
+                              bg_opa: TRANSP 
+                              border_width: 0
+                              pad_all: 0
+              - button:
+                  id: ui_btn_remove
+                  width: 150
+                  height: 50
+                  x: 13
+                  y: 214
+                  text_color: 0x000000
+                  widgets:
+                    - label:
+                        id: ui_btn_remove_text
+                        align: CENTER
+                        text: "Remove \nChecked"
+                  on_click:
+                    - then:
+                        - script.execute: remove_ack_items_cb
+                        - lvgl.widget.show: popup_remove
+        - button:
+            id: ui_btn_next_3
+            width: 50
+            height: 50
+            x: 425
+            y: 260
+            radius: 50
+            widgets:
+              - label:
+                  id: lbl_right3
+                  align: CENTER
+                  text_font: montserrat_24
+                  text_color: 0x000000
+                  text: "\uF04B"
+            on_click:
+              - then:
+                  - lvgl.page.show:
+                      id: ui_screen1
+
+  msgboxes:
+    - id: popup_wait
+      title: "Boot Notice"
+      width: 80%
+      body:
+        text: "Please wait for Sync with Home Assistant."
+    - id: popup_save
+      title: "Notice"
+      width: 80%
+      body:
+        text: "Event saved."
+    - id: popup_remove
+      title: "Notice"
+      width: 80%
+      body:
+        text: "Event(s) removed."
+    - id: popup_ack
+      title: "Notice"
+      width: 80%
+      body:
+        text: "Event acknowledged."
+    - id: popup_unack
+      title: "Notice"
+      width: 80%
+      body:
+        text: "Event returned to Dashboard."
+
+
