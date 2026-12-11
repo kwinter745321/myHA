@@ -1,0 +1,16 @@
+Successfully created ESP32-C5 image.
+Generated /opt/espressif/esp-idf/examples/zigbee/light_sample/HA_on_off_light/build/light_bulb.bin
+[890/890] cd /opt/espressif/esp-idf/examples/zigbee/light_sample...xamples/zigbee/light_sample/HA_on_off_light/build/light_bulb.bin
+light_bulb.bin binary size 0x81ee0 bytes. Smallest app partition is 0xe1000 bytes. 0x5f120 bytes (42%) free.
+
+Project build complete. To flash, run:
+ idf.py flash
+or
+ idf.py -p PORT flash
+or
+ python -m esptool --chip esp32c5 -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 8MB --flash-freq 80m 0x2000 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/light_bulb.bin
+or from the "/opt/espressif/esp-idf/examples/zigbee/light_sample/HA_on_off_light/build" directory
+ python -m esptool --chip esp32c5 -b 460800 --before default-reset --after hard-reset write-flash "@flash_args"
+
+
+esptool --chip esp32c5 -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 8MB --flash-freq 80m 0x2000 bootloader.bin 0x8000 partition-table.bin 0x10000 light_bulb.bin
