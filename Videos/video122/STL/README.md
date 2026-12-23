@@ -1,7 +1,7 @@
 # README.md
 
 23 December 2026
-# Scope of the ST Files
+# Scope of the STL Files
 There are two STL files.  The file can be placed in a 3D printer and sliced for printing.
 The OLED file is for an 0.96inch ssd1306 OLED (from Amazon).
 The oled fits over the cutout with the four 2mm small holes.  The other side has four holes, but I only use the two closest to the edge.  They expect two 3mm screws.
