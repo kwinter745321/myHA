@@ -3,7 +3,7 @@
 23 December 2026
 
 # Scope
-This is video 122 on a Home Assistant solution. In today’s video we demonstrate a two Mesh Temperature Monitoring system.  We configure a Sonoff Zigbee LCD Smart Thermometer as a Zigbee End Device. This program provides hands-on setup. We walk through building the Zigbee demo firmware using ESP-IDF. This video describes the design and the obstacles we overcame.  We briefly discuss the Unknown Parent.  
+This is video 122 on a Home Assistant solution. In today’s video we demonstrate a two Mesh Temperature Monitoring system.  We configure a Sonoff Zigbee LCD Smart Thermometer as a Zigbee End Device. This is video 122 on a Home Assistant solution. In today’s video we demonstrate a two Mesh Temperature Monitoring system.  We configure a Sonoff Zigbee LCD Smart Thermometer as a Zigbee End Device. We also configure the ESPHome device called smartc6 as an Open Thread End Device.  This device connects to Home Assistant using OpenThread and manages the the SSD1306 OLED and the physical push button. We discuss obstacles and our key learning.   
 
 In this video:
     • Demonstration the two mesh temperature monitoring.
